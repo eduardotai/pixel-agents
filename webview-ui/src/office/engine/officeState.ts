@@ -12,6 +12,11 @@ import {
   INACTIVE_SEAT_TIMER_RANGE_SEC,
   WAITING_BUBBLE_DURATION_SEC,
 } from '../../constants.js';
+import {
+  departmentForBackend,
+  departmentOfSeat,
+  seatsInDepartment,
+} from '../layout/departments.js';
 import { getAnimationFrames, getCatalogEntry, getOnStateType } from '../layout/furnitureCatalog.js';
 import {
   createDefaultLayout,
@@ -23,7 +28,9 @@ import {
 import { findPath, getWalkableTiles, isWalkable } from '../layout/tileMap.js';
 import { getLoadedCharacterCount } from '../sprites/spriteData.js';
 import type {
+  BackendSource,
   Character,
+  Department,
   FurnitureInstance,
   OfficeLayout,
   PlacedFurniture,
@@ -139,6 +146,11 @@ export class OfficeState {
         this.relocateCharacterToWalkable(ch);
       }
     }
+
+    // Departments and/or seats may have changed — recompute each agent's department.
+    for (const ch of this.characters.values()) {
+      this.syncDepartment(ch);
+    }
   }
 
   /** Move a character to a random walkable tile */
@@ -155,6 +167,28 @@ export class OfficeState {
 
   getLayout(): OfficeLayout {
     return this.layout;
+  }
+
+  /** Departments defined on the current layout (empty when none). */
+  private get departments(): Department[] {
+    return this.layout.departments ?? [];
+  }
+
+  /** Recompute and cache a character's department from its current seat. */
+  private syncDepartment(ch: Character): void {
+    const seat = ch.seatId ? (this.seats.get(ch.seatId) ?? null) : null;
+    ch.departmentId = departmentOfSeat(this.departments, seat);
+  }
+
+  /** Pick a random free seat inside the department a backend routes to, or null. */
+  private findFreeSeatForBackend(backendSource: BackendSource | null): string | null {
+    const dept = departmentForBackend(this.departments, backendSource);
+    if (!dept) return null;
+    const free = seatsInDepartment(Array.from(this.seats.values()), dept).filter(
+      (s) => !s.assigned,
+    );
+    if (free.length === 0) return null;
+    return free[Math.floor(Math.random() * free.length)].uid;
   }
 
   /** Get the blocked-tile key for a character's own seat, or null */
@@ -267,6 +301,7 @@ export class OfficeState {
     preferredSeatId?: string,
     skipSpawnEffect?: boolean,
     folderName?: string,
+    backendSource?: BackendSource,
   ): void {
     if (this.characters.has(id)) return;
 
@@ -281,13 +316,16 @@ export class OfficeState {
       hueShift = pick.hueShift;
     }
 
-    // Try preferred seat first, then any free seat
+    // Seat selection priority: explicit preferred seat → backend's department → any free seat
     let seatId: string | null = null;
     if (preferredSeatId && this.seats.has(preferredSeatId)) {
       const seat = this.seats.get(preferredSeatId)!;
       if (!seat.assigned) {
         seatId = preferredSeatId;
       }
+    }
+    if (!seatId) {
+      seatId = this.findFreeSeatForBackend(backendSource ?? null);
     }
     if (!seatId) {
       seatId = this.findFreeSeat();
@@ -311,6 +349,8 @@ export class OfficeState {
       ch.tileRow = spawn.row;
     }
 
+    ch.backendSource = backendSource ?? null;
+    this.syncDepartment(ch);
     if (folderName) {
       ch.folderName = folderName;
     }
@@ -362,6 +402,7 @@ export class OfficeState {
     if (!seat || seat.assigned) return;
     seat.assigned = true;
     ch.seatId = seatId;
+    this.syncDepartment(ch);
     // Pathfind to new seat (unblock own seat tile for this query)
     const path = this.withOwnSeatUnblocked(ch, () =>
       findPath(ch.tileCol, ch.tileRow, seat.seatCol, seat.seatRow, this.tileMap, this.blockedTiles),

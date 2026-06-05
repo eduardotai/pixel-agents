@@ -66,7 +66,10 @@ export interface AgentCreated {
   id: number;
   folderName?: string;
   isExternal?: boolean;
+  backendSource?: BackendSource;
 }
+
+export type BackendSource = 'claude-code' | 'cursor' | 'grok-local';
 
 export interface AgentClosed {
   type: 'agentClosed';
@@ -90,6 +93,7 @@ export interface AgentSeatMeta {
   palette?: number;
   hueShift?: number;
   seatId?: string;
+  backendSource?: BackendSource;
 }
 
 export interface AgentStatus {

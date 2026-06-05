@@ -14,13 +14,17 @@ export type { ClientMessage, FurnitureAssetMessage, ServerMessage } from './mess
 export type { AgentEvent, HookProvider } from './provider.js';
 export type {
   AgentMeta,
+  BackendSource,
   ColorValue,
+  Department,
   Disposable,
   FloorColor,
   FurnitureCatalogEntry,
   HookEvent,
+  HQState,
   OfficeLayout,
   PersistedAgent,
+  PersistedHqAgent,
   PlacedFurniture,
   SpriteData,
 } from './schemas.js';

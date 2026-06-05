@@ -137,7 +137,10 @@ function exportify(decl: string): string {
 }
 
 function quote(s: string): string {
-  return `'${s.replace(/'/g, "'\\''")}'`;
+  // Double quotes work in both POSIX sh and Windows cmd.exe. Paths here never
+  // contain `"` or `$`, so no escaping is needed. (Single quotes are not
+  // understood by cmd.exe, which would pass them literally to the tool.)
+  return `"${s}"`;
 }
 
 main().catch((err) => {

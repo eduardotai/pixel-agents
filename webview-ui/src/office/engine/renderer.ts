@@ -12,6 +12,15 @@ import {
   CHARACTER_SITTING_OFFSET_PX,
   CHARACTER_Z_SORT_OFFSET,
   DELETE_BUTTON_BG,
+  DEPARTMENT_BORDER_ALPHA,
+  DEPARTMENT_BORDER_WIDTH,
+  DEPARTMENT_FILL_ALPHA,
+  DEPARTMENT_LABEL_BG_ALPHA,
+  DEPARTMENT_LABEL_FONT,
+  DEPARTMENT_LABEL_INSET_PX,
+  DEPARTMENT_LABEL_PAD_PX,
+  DEPARTMENT_LABEL_TEXT_COLOR,
+  departmentAccent,
   FALLBACK_FLOOR_COLOR,
   GHOST_BORDER_HOVER_FILL,
   GHOST_BORDER_HOVER_STROKE,
@@ -42,6 +51,7 @@ import {
 } from '../sprites/spriteData.js';
 import type {
   Character,
+  Department,
   FurnitureInstance,
   Seat,
   SpriteData,
@@ -248,6 +258,50 @@ function renderSeatIndicators(
     }
     ctx.fillRect(x, y, s, s);
     break;
+  }
+}
+
+// ── Departments ─────────────────────────────────────────────────
+
+/** Draw department zones: a translucent tinted fill, an accent border, and a label chip. */
+export function renderDepartments(
+  ctx: CanvasRenderingContext2D,
+  departments: Department[],
+  offsetX: number,
+  offsetY: number,
+  zoom: number,
+): void {
+  const s = TILE_SIZE * zoom;
+  for (const d of departments) {
+    const x = offsetX + d.bounds.col * s;
+    const y = offsetY + d.bounds.row * s;
+    const w = d.bounds.cols * s;
+    const h = d.bounds.rows * s;
+    const hue = d.color.h;
+    const sat = d.color.s;
+
+    // Tinted fill
+    ctx.fillStyle = departmentAccent(hue, sat, DEPARTMENT_FILL_ALPHA);
+    ctx.fillRect(x, y, w, h);
+
+    // Accent border (inset 0.5 for crisp lines)
+    ctx.strokeStyle = departmentAccent(hue, sat, DEPARTMENT_BORDER_ALPHA);
+    ctx.lineWidth = DEPARTMENT_BORDER_WIDTH;
+    ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+
+    // Label chip at the zone's top-left
+    ctx.font = DEPARTMENT_LABEL_FONT;
+    ctx.textBaseline = 'top';
+    const textW = ctx.measureText(d.name).width;
+    const fontPx = parseInt(DEPARTMENT_LABEL_FONT, 10) || 11;
+    const chipX = x + DEPARTMENT_LABEL_INSET_PX;
+    const chipY = y + DEPARTMENT_LABEL_INSET_PX;
+    const chipW = textW + DEPARTMENT_LABEL_PAD_PX * 2;
+    const chipH = fontPx + DEPARTMENT_LABEL_PAD_PX * 2;
+    ctx.fillStyle = departmentAccent(hue, sat, DEPARTMENT_LABEL_BG_ALPHA);
+    ctx.fillRect(chipX, chipY, chipW, chipH);
+    ctx.fillStyle = DEPARTMENT_LABEL_TEXT_COLOR;
+    ctx.fillText(d.name, chipX + DEPARTMENT_LABEL_PAD_PX, chipY + DEPARTMENT_LABEL_PAD_PX);
   }
 }
 
@@ -582,6 +636,7 @@ export function renderFrame(
   tileColors?: Array<ColorValue | null>,
   layoutCols?: number,
   layoutRows?: number,
+  departments?: Department[],
 ): { offsetX: number; offsetY: number } {
   // Clear
   ctx.clearRect(0, 0, canvasWidth, canvasHeight);
@@ -598,6 +653,11 @@ export function renderFrame(
 
   // Draw tiles (floor + wall base color)
   renderTileGrid(ctx, tileMap, offsetX, offsetY, zoom, tileColors, layoutCols);
+
+  // Department zones (tint + border + label, on top of floor, below entities)
+  if (departments && departments.length > 0) {
+    renderDepartments(ctx, departments, offsetX, offsetY, zoom);
+  }
 
   // Seat indicators (below furniture/characters, on top of floor)
   if (selection) {

@@ -74,6 +74,19 @@ export const CANVAS_FALLBACK_TILE_COLOR = '#444';
 export const CANVAS_ERROR_TILE_COLOR = '#FF00FF';
 export const WALL_COLOR = '#3A3A5C';
 
+// ── Rendering - Departments (canvas zone overlay) ────────────
+/** Accent color built from a department's hue. */
+export const departmentAccent = (hue: number, sat: number, alpha: number): string =>
+  `hsla(${hue}, ${Math.max(0, Math.min(100, sat))}%, 55%, ${alpha})`;
+export const DEPARTMENT_FILL_ALPHA = 0.1;
+export const DEPARTMENT_BORDER_ALPHA = 0.55;
+export const DEPARTMENT_BORDER_WIDTH = 2;
+export const DEPARTMENT_LABEL_BG_ALPHA = 0.8;
+export const DEPARTMENT_LABEL_TEXT_COLOR = '#ffffff';
+export const DEPARTMENT_LABEL_FONT = "600 11px 'FS Pixel Sans', monospace";
+export const DEPARTMENT_LABEL_PAD_PX = 4;
+export const DEPARTMENT_LABEL_INSET_PX = 3;
+
 // ── Camera ───────────────────────────────────────────────────
 export const CAMERA_FOLLOW_LERP = 0.1;
 export const CAMERA_FOLLOW_SNAP_THRESHOLD = 0.5;

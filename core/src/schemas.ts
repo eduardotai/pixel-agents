@@ -21,11 +21,16 @@ export interface PersistedAgent {
   teamUsesTmux?: boolean;
 }
 
+/** AI backend that an agent originates from. Drives spawn routing to departments. */
+export type BackendSource = 'claude-code' | 'cursor' | 'grok-local';
+
 /** Agent seat assignment with visual identity */
 export interface AgentMeta {
   palette: number;
   hueShift: number;
   seatId: string | null;
+  /** Which backend spawned this agent. Department is derived from seatId, not stored here. */
+  backendSource?: BackendSource;
 }
 
 // ── Layout ───────────────────────────────────────────────────
@@ -59,6 +64,24 @@ export interface FloorColor {
   colorize?: boolean;
 }
 
+/**
+ * A themed zone of the single office grid. Departments are spatial regions
+ * (tile-space, NOT pixels). An agent's department is DERIVED from which
+ * department's bounds contain its seat tile, never stored independently.
+ */
+export interface Department {
+  /** Stable key, e.g. 'claude-code' */
+  id: string;
+  /** Display label, e.g. 'Claude Code' */
+  name: string;
+  /** Tile-space rectangle within the office grid */
+  bounds: { col: number; row: number; cols: number; rows: number };
+  /** Accent color for floor tint / label / drag highlight */
+  color: ColorValue;
+  /** New sessions from this backend spawn here. null = manual-only department. */
+  backendSource: BackendSource | null;
+}
+
 /** Complete office layout data */
 export interface OfficeLayout {
   version: number;
@@ -67,6 +90,32 @@ export interface OfficeLayout {
   tiles: number[];
   furniture: PlacedFurniture[];
   tileColors?: FloorColor[];
+  /** Themed zones of the office. Optional for back-compat with pre-HQ layouts. */
+  departments?: Department[];
+}
+
+// ── Pixel HQ Global State ────────────────────────────────────
+
+/** Per-agent persisted state in an HQ snapshot. departmentId is derived from seatId. */
+export interface PersistedHqAgent {
+  id: number;
+  backendSource: BackendSource | null;
+  /** Seat uid; the department it belongs to is derived from the layout. null = unseated. */
+  seatId: string | null;
+  palette: number;
+  hueShift: number;
+}
+
+/**
+ * In-memory aggregate the webview reconstructs on boot: the office layout
+ * (which carries departments) plus per-agent placement. For MVP this is
+ * assembled from the existing layout + agent-meta persistence channels rather
+ * than a single file.
+ */
+export interface HQState {
+  version: 1;
+  layout: OfficeLayout;
+  agents: Record<number, PersistedHqAgent>;
 }
 
 // ── Sprites & Assets ─────────────────────────────────────────

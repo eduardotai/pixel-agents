@@ -3,6 +3,29 @@
   "cols": 21,
   "rows": 22,
   "layoutRevision": 1,
+  "departments": [
+    {
+      "id": "claude-code",
+      "name": "Claude Code",
+      "bounds": { "col": 1, "row": 12, "cols": 9, "rows": 9 },
+      "color": { "h": 210, "s": 45, "b": 0, "c": 0, "colorize": true },
+      "backendSource": "claude-code"
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor",
+      "bounds": { "col": 10, "row": 12, "cols": 11, "rows": 9 },
+      "color": { "h": 280, "s": 45, "b": 0, "c": 0, "colorize": true },
+      "backendSource": "cursor"
+    },
+    {
+      "id": "grok-local",
+      "name": "Grok Local",
+      "bounds": { "col": 1, "row": 1, "cols": 20, "rows": 11 },
+      "color": { "h": 150, "s": 45, "b": 0, "c": 0, "colorize": true },
+      "backendSource": "grok-local"
+    }
+  ],
   "tiles": [
     255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
     255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,

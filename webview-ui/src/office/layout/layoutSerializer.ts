@@ -268,8 +268,40 @@ export function createDefaultLayout(): OfficeLayout {
     }
   }
 
-  // Minimal fallback with no furniture — the default-layout.json provides the real default
-  return { version: 1, cols: DEFAULT_COLS, rows: DEFAULT_ROWS, tiles, tileColors, furniture: [] };
+  // Minimal fallback with no furniture — the default-layout.json provides the real default.
+  // Seed three departments as equal vertical thirds of the interior (cols 1..18, rows 1..9).
+  const departments = [
+    {
+      id: 'claude-code',
+      name: 'Claude Code',
+      bounds: { col: 1, row: 1, cols: 6, rows: DEFAULT_ROWS - 2 },
+      color: { h: 210, s: 45, b: 0, c: 0, colorize: true },
+      backendSource: 'claude-code' as const,
+    },
+    {
+      id: 'cursor',
+      name: 'Cursor',
+      bounds: { col: 7, row: 1, cols: 6, rows: DEFAULT_ROWS - 2 },
+      color: { h: 280, s: 45, b: 0, c: 0, colorize: true },
+      backendSource: 'cursor' as const,
+    },
+    {
+      id: 'grok-local',
+      name: 'Grok Local',
+      bounds: { col: 13, row: 1, cols: 6, rows: DEFAULT_ROWS - 2 },
+      color: { h: 150, s: 45, b: 0, c: 0, colorize: true },
+      backendSource: 'grok-local' as const,
+    },
+  ];
+  return {
+    version: 1,
+    cols: DEFAULT_COLS,
+    rows: DEFAULT_ROWS,
+    tiles,
+    tileColors,
+    furniture: [],
+    departments,
+  };
 }
 
 /** Serialize layout to JSON string

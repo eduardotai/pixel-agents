@@ -115,6 +115,10 @@ export interface PlacedFurniture {
   color?: ColorValue;
 }
 
+/** Department + backend types live canonically in core/ (shared with the server). */
+import type { BackendSource, Department } from '../../../core/src/schemas.js';
+export type { BackendSource, Department };
+
 export interface OfficeLayout {
   version: 1;
   cols: number;
@@ -125,6 +129,8 @@ export interface OfficeLayout {
   tileColors?: Array<ColorValue | null>;
   /** Bumped when the bundled default layout changes; forces a reset on existing installs */
   layoutRevision?: number;
+  /** Themed zones of the office. Optional for back-compat with pre-HQ layouts. */
+  departments?: Department[];
 }
 
 export interface Character {
@@ -196,4 +202,10 @@ export interface Character {
   inputTokens: number;
   /** Cumulative output tokens consumed */
   outputTokens: number;
+
+  // -- Pixel HQ: departments --
+  /** Department derived from seat ∈ department.bounds; cached for render/menu. null = none. */
+  departmentId: string | null;
+  /** Which backend spawned this agent. Drives initial department routing. null = unknown. */
+  backendSource: BackendSource | null;
 }
