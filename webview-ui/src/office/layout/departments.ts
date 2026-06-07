@@ -57,3 +57,35 @@ export function departmentForBackend(
   }
   return departments.find((d) => d.backendSource === backendSource) ?? null;
 }
+
+/**
+ * Seat uids valid for an agent-drop at (dropCol, dropRow).
+ * An explicit free seat under the cursor wins; otherwise any free seat in the
+ * hovered department. Excludes currentSeatId so dropping on own seat is a no-op.
+ */
+export function dropSeatCandidates(
+  departments: Department[],
+  seats: Seat[],
+  seatAtTile: string | null,
+  dropCol: number,
+  dropRow: number,
+  currentSeatId: string | null,
+): string[] {
+  if (seatAtTile) {
+    const seat = seats.find((s) => s.uid === seatAtTile);
+    if (seat && !seat.assigned && seatAtTile !== currentSeatId) {
+      return [seatAtTile];
+    }
+  }
+  const deptId = departmentOfTile(departments, dropCol, dropRow);
+  if (!deptId) {
+    return [];
+  }
+  const dept = departments.find((d) => d.id === deptId);
+  if (!dept) {
+    return [];
+  }
+  return seatsInDepartment(seats, dept)
+    .filter((s) => !s.assigned && s.uid !== currentSeatId)
+    .map((s) => s.uid);
+}

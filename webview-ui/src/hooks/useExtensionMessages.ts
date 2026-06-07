@@ -55,6 +55,7 @@ interface ExtensionMessageState {
   selectedAgent: number | null;
   agentTools: Record<number, ToolActivity[]>;
   agentStatuses: Record<number, string>;
+  externalAgents: Record<number, boolean>;
   subagentTools: Record<number, Record<string, ToolActivity[]>>;
   subagentCharacters: SubagentCharacter[];
   layoutReady: boolean;
@@ -73,10 +74,23 @@ interface ExtensionMessageState {
 }
 
 function saveAgentSeats(os: OfficeState): void {
-  const seats: Record<number, { palette: number; hueShift: number; seatId: string | null }> = {};
+  const seats: Record<
+    number,
+    {
+      palette: number;
+      hueShift: number;
+      seatId: string | null;
+      backendSource?: BackendSource;
+    }
+  > = {};
   for (const ch of os.characters.values()) {
     if (ch.isSubagent) continue;
-    seats[ch.id] = { palette: ch.palette, hueShift: ch.hueShift, seatId: ch.seatId };
+    seats[ch.id] = {
+      palette: ch.palette,
+      hueShift: ch.hueShift,
+      seatId: ch.seatId,
+      ...(ch.backendSource ? { backendSource: ch.backendSource } : {}),
+    };
   }
   transport.send({ type: 'saveAgentSeats', seats });
 }
@@ -90,6 +104,7 @@ export function useExtensionMessages(
   const [selectedAgent, setSelectedAgent] = useState<number | null>(null);
   const [agentTools, setAgentTools] = useState<Record<number, ToolActivity[]>>({});
   const [agentStatuses, setAgentStatuses] = useState<Record<number, string>>({});
+  const [externalAgents, setExternalAgents] = useState<Record<number, boolean>>({});
   const [subagentTools, setSubagentTools] = useState<
     Record<number, Record<string, ToolActivity[]>>
   >({});
@@ -119,6 +134,7 @@ export function useExtensionMessages(
       hueShift?: number;
       seatId?: string;
       folderName?: string;
+      backendSource?: BackendSource;
     }> = [];
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -150,7 +166,7 @@ export function useExtensionMessages(
         }
         // Add buffered agents now that layout (and seats) are correct
         for (const p of pendingAgents) {
-          os.addAgent(p.id, p.palette, p.hueShift, p.seatId, true, p.folderName);
+          os.addAgent(p.id, p.palette, p.hueShift, p.seatId, true, p.folderName, p.backendSource);
         }
         pendingAgents = [];
         layoutReadyRef.current = true;
@@ -165,11 +181,15 @@ export function useExtensionMessages(
         const id = msg.id as number;
         const folderName = msg.folderName as string | undefined;
         const backendSource = msg.backendSource as BackendSource | undefined;
+        const isExternal = msg.isExternal as boolean | undefined;
         const isTeammate = msg.isTeammate as boolean | undefined;
         const teammateName = msg.teammateName as string | undefined;
         const teammateParentId = msg.parentAgentId as number | undefined;
         const teamName = msg.teamName as string | undefined;
         setAgents((prev) => (prev.includes(id) ? prev : [...prev, id]));
+        if (isExternal) {
+          setExternalAgents((prev) => ({ ...prev, [id]: true }));
+        }
         // Don't auto-select teammates (keep focus on lead)
         if (!isTeammate) {
           setSelectedAgent(id);
@@ -208,6 +228,12 @@ export function useExtensionMessages(
           delete next[id];
           return next;
         });
+        setExternalAgents((prev) => {
+          if (!(id in prev)) return prev;
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
         setSubagentTools((prev) => {
           if (!(id in prev)) return prev;
           const next = { ...prev };
@@ -222,9 +248,19 @@ export function useExtensionMessages(
         const incoming = msg.agents as number[];
         const meta = (msg.agentMeta || {}) as Record<
           number,
-          { palette?: number; hueShift?: number; seatId?: string }
+          { palette?: number; hueShift?: number; seatId?: string; backendSource?: BackendSource }
         >;
         const folderNames = (msg.folderNames || {}) as Record<number, string>;
+        const external = (msg.externalAgents || {}) as Record<number, boolean>;
+        setExternalAgents((prev) => {
+          const next = { ...prev };
+          for (const [idStr, flag] of Object.entries(external)) {
+            const id = Number(idStr);
+            if (flag) next[id] = true;
+            else delete next[id];
+          }
+          return next;
+        });
         // Buffer agents — they'll be added in layoutLoaded after seats are built
         for (const id of incoming) {
           const m = meta[id];
@@ -234,6 +270,7 @@ export function useExtensionMessages(
             hueShift: m?.hueShift,
             seatId: m?.seatId,
             folderName: folderNames[id],
+            backendSource: m?.backendSource,
           });
         }
         setAgents((prev) => {
@@ -524,6 +561,7 @@ export function useExtensionMessages(
     selectedAgent,
     agentTools,
     agentStatuses,
+    externalAgents,
     subagentTools,
     subagentCharacters,
     layoutReady,

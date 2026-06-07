@@ -205,6 +205,11 @@ export function ToolOverlay({
                     {ch.folderName}
                   </span>
                 )}
+                {ch.transferFlashLabel && ch.transferFlashTimer > 0 && (
+                  <span className="text-2xs leading-none text-accent-bright overflow-hidden text-ellipsis block">
+                    {ch.transferFlashLabel}
+                  </span>
+                )}
               </div>
               {isSelected && !isSub && (
                 <Button

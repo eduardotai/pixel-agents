@@ -14,12 +14,14 @@ import { ZoomControls } from './components/ZoomControls.js';
 import { useEditorActions } from './hooks/useEditorActions.js';
 import { useEditorKeyboard } from './hooks/useEditorKeyboard.js';
 import { useExtensionMessages } from './hooks/useExtensionMessages.js';
+import { AgentContextMenu } from './office/components/AgentContextMenu.js';
 import { OfficeCanvas } from './office/components/OfficeCanvas.js';
 import { ToolOverlay } from './office/components/ToolOverlay.js';
 import { EditorState } from './office/editor/editorState.js';
 import { EditorToolbar } from './office/editor/EditorToolbar.js';
 import { OfficeState } from './office/engine/officeState.js';
 import { isRotatable } from './office/layout/furnitureCatalog.js';
+import type { BackendSource } from './office/types.js';
 import { EditTool } from './office/types.js';
 import { isBrowserRuntime } from './runtime.js';
 import { transport } from './transport/index.js';
@@ -59,6 +61,7 @@ function App() {
     selectedAgent,
     agentTools,
     agentStatuses,
+    externalAgents,
     subagentTools,
     subagentCharacters,
     layoutReady,
@@ -133,6 +136,29 @@ function App() {
 
   const handleCloseAgent = useCallback((id: number) => {
     transport.send({ type: 'closeAgent', id });
+  }, []);
+
+  const persistAgentSeats = useCallback(() => {
+    const os = getOfficeState();
+    const seats: Record<
+      number,
+      {
+        palette: number;
+        hueShift: number;
+        seatId: string | null;
+        backendSource?: BackendSource;
+      }
+    > = {};
+    for (const ch of os.characters.values()) {
+      if (ch.isSubagent) continue;
+      seats[ch.id] = {
+        palette: ch.palette,
+        hueShift: ch.hueShift,
+        seatId: ch.seatId,
+        ...(ch.backendSource ? { backendSource: ch.backendSource } : {}),
+      };
+    }
+    transport.send({ type: 'saveAgentSeats', seats });
   }, []);
 
   const handleClick = useCallback((agentId: number) => {
@@ -252,6 +278,20 @@ function App() {
             onCloseAgent={handleCloseAgent}
             alwaysShowOverlay={alwaysShowOverlay}
           />
+
+          {!editor.isEditMode && (
+            <AgentContextMenu
+              officeState={officeState}
+              containerRef={containerRef}
+              zoom={editor.zoom}
+              panRef={editor.panRef}
+              agentStatuses={agentStatuses}
+              externalAgents={externalAgents}
+              onFocusAgent={handleClick}
+              onCloseAgent={handleCloseAgent}
+              onTransfer={persistAgentSeats}
+            />
+          )}
         </>
       ) : (
         <DebugView

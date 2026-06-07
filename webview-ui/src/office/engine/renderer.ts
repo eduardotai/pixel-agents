@@ -1,5 +1,9 @@
 import type { ColorValue } from '../../components/ui/types.js';
 import {
+  AGENT_DRAG_GHOST_ALPHA,
+  AGENT_DRAG_LINE_COLOR,
+  AGENT_DRAG_LINE_DASH,
+  AGENT_DRAG_ORIGIN_ALPHA,
   BUBBLE_FADE_DURATION_SEC,
   BUBBLE_SITTING_OFFSET_PX,
   BUBBLE_VERTICAL_OFFSET_PX,
@@ -14,6 +18,9 @@ import {
   DELETE_BUTTON_BG,
   DEPARTMENT_BORDER_ALPHA,
   DEPARTMENT_BORDER_WIDTH,
+  DEPARTMENT_DRAG_HIGHLIGHT_BORDER_ALPHA,
+  DEPARTMENT_DRAG_HIGHLIGHT_BORDER_WIDTH,
+  DEPARTMENT_DRAG_HIGHLIGHT_FILL_ALPHA,
   DEPARTMENT_FILL_ALPHA,
   DEPARTMENT_LABEL_BG_ALPHA,
   DEPARTMENT_LABEL_FONT,
@@ -126,6 +133,7 @@ export function renderScene(
   zoom: number,
   selectedAgentId: number | null,
   hoveredAgentId: number | null,
+  draggedAgentId: number | null = null,
 ): void {
   const drawables: ZDrawable[] = [];
 
@@ -157,6 +165,9 @@ export function renderScene(
 
   // Characters
   for (const ch of characters) {
+    if (draggedAgentId !== null && ch.id === draggedAgentId) {
+      continue;
+    }
     const sprites = getCharacterSprites(ch.palette, ch.hueShift);
     const spriteData = getCharacterSprite(ch, sprites);
     const cached = getCachedSprite(spriteData, zoom);
@@ -270,6 +281,7 @@ export function renderDepartments(
   offsetX: number,
   offsetY: number,
   zoom: number,
+  highlightDepartmentId?: string | null,
 ): void {
   const s = TILE_SIZE * zoom;
   for (const d of departments) {
@@ -279,14 +291,25 @@ export function renderDepartments(
     const h = d.bounds.rows * s;
     const hue = d.color.h;
     const sat = d.color.s;
+    const isHighlighted = highlightDepartmentId === d.id;
 
     // Tinted fill
-    ctx.fillStyle = departmentAccent(hue, sat, DEPARTMENT_FILL_ALPHA);
+    ctx.fillStyle = departmentAccent(
+      hue,
+      sat,
+      isHighlighted ? DEPARTMENT_DRAG_HIGHLIGHT_FILL_ALPHA : DEPARTMENT_FILL_ALPHA,
+    );
     ctx.fillRect(x, y, w, h);
 
     // Accent border (inset 0.5 for crisp lines)
-    ctx.strokeStyle = departmentAccent(hue, sat, DEPARTMENT_BORDER_ALPHA);
-    ctx.lineWidth = DEPARTMENT_BORDER_WIDTH;
+    ctx.strokeStyle = departmentAccent(
+      hue,
+      sat,
+      isHighlighted ? DEPARTMENT_DRAG_HIGHLIGHT_BORDER_ALPHA : DEPARTMENT_BORDER_ALPHA,
+    );
+    ctx.lineWidth = isHighlighted
+      ? DEPARTMENT_DRAG_HIGHLIGHT_BORDER_WIDTH
+      : DEPARTMENT_BORDER_WIDTH;
     ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
 
     // Label chip at the zone's top-left
@@ -303,6 +326,54 @@ export function renderDepartments(
     ctx.fillStyle = DEPARTMENT_LABEL_TEXT_COLOR;
     ctx.fillText(d.name, chipX + DEPARTMENT_LABEL_PAD_PX, chipY + DEPARTMENT_LABEL_PAD_PX);
   }
+}
+
+/** Ghost sprite + dashed tether while dragging an agent between departments. */
+export function renderAgentDragOverlay(
+  ctx: CanvasRenderingContext2D,
+  ch: Character,
+  originWorldX: number,
+  originWorldY: number,
+  dragWorldX: number,
+  dragWorldY: number,
+  offsetX: number,
+  offsetY: number,
+  zoom: number,
+): void {
+  const sprites = getCharacterSprites(ch.palette, ch.hueShift);
+  const spriteData = getCharacterSprite(ch, sprites);
+  const cached = getCachedSprite(spriteData, zoom);
+  const sittingOffset = ch.state === CharacterState.TYPE ? CHARACTER_SITTING_OFFSET_PX : 0;
+
+  const originDrawX = Math.round(offsetX + originWorldX * zoom - cached.width / 2);
+  const originDrawY = Math.round(offsetY + (originWorldY + sittingOffset) * zoom - cached.height);
+  const ghostDrawX = Math.round(offsetX + dragWorldX * zoom - cached.width / 2);
+  const ghostDrawY = Math.round(offsetY + (dragWorldY + sittingOffset) * zoom - cached.height);
+
+  const originCenterX = originDrawX + cached.width / 2;
+  const originCenterY = originDrawY + cached.height / 2;
+  const ghostCenterX = ghostDrawX + cached.width / 2;
+  const ghostCenterY = ghostDrawY + cached.height / 2;
+
+  ctx.save();
+  ctx.setLineDash([...AGENT_DRAG_LINE_DASH]);
+  ctx.strokeStyle = AGENT_DRAG_LINE_COLOR;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(originCenterX, originCenterY);
+  ctx.lineTo(ghostCenterX, ghostCenterY);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.globalAlpha = AGENT_DRAG_ORIGIN_ALPHA;
+  ctx.drawImage(cached, originDrawX, originDrawY);
+  ctx.restore();
+
+  ctx.save();
+  ctx.globalAlpha = AGENT_DRAG_GHOST_ALPHA;
+  ctx.drawImage(cached, ghostDrawX, ghostDrawY);
+  ctx.restore();
 }
 
 // ── Edit mode overlays ──────────────────────────────────────────
@@ -613,12 +684,22 @@ export interface EditorRenderState {
   ghostBorderHoverRow: number;
 }
 
+export interface AgentDragRenderState {
+  agentId: number;
+  originWorldX: number;
+  originWorldY: number;
+  dragWorldX: number;
+  dragWorldY: number;
+  hoveredDepartmentId: string | null;
+}
+
 export interface SelectionRenderState {
   selectedAgentId: number | null;
   hoveredAgentId: number | null;
   hoveredTile: { col: number; row: number } | null;
   seats: Map<string, Seat>;
   characters: Map<number, Character>;
+  agentDrag?: AgentDragRenderState | null;
 }
 
 export function renderFrame(
@@ -656,7 +737,14 @@ export function renderFrame(
 
   // Department zones (tint + border + label, on top of floor, below entities)
   if (departments && departments.length > 0) {
-    renderDepartments(ctx, departments, offsetX, offsetY, zoom);
+    renderDepartments(
+      ctx,
+      departments,
+      offsetX,
+      offsetY,
+      zoom,
+      selection?.agentDrag?.hoveredDepartmentId,
+    );
   }
 
   // Seat indicators (below furniture/characters, on top of floor)
@@ -680,10 +768,40 @@ export function renderFrame(
   // Draw walls + furniture + characters (z-sorted)
   const selectedId = selection?.selectedAgentId ?? null;
   const hoveredId = selection?.hoveredAgentId ?? null;
-  renderScene(ctx, allFurniture, characters, offsetX, offsetY, zoom, selectedId, hoveredId);
+  const draggedId = selection?.agentDrag?.agentId ?? null;
+  renderScene(
+    ctx,
+    allFurniture,
+    characters,
+    offsetX,
+    offsetY,
+    zoom,
+    selectedId,
+    hoveredId,
+    draggedId,
+  );
 
   // Speech bubbles (always on top of characters)
   renderBubbles(ctx, characters, offsetX, offsetY, zoom);
+
+  // Agent drag ghost (above entities, below editor UI)
+  const drag = selection?.agentDrag;
+  if (drag) {
+    const dragCh = selection?.characters.get(drag.agentId);
+    if (dragCh) {
+      renderAgentDragOverlay(
+        ctx,
+        dragCh,
+        drag.originWorldX,
+        drag.originWorldY,
+        drag.dragWorldX,
+        drag.dragWorldY,
+        offsetX,
+        offsetY,
+        zoom,
+      );
+    }
+  }
 
   // Editor overlays
   if (editor) {

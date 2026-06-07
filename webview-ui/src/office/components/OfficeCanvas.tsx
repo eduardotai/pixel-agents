@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 import {
+  AGENT_DRAG_MOVE_THRESHOLD_PX,
   CAMERA_FOLLOW_LERP,
   CAMERA_FOLLOW_SNAP_THRESHOLD,
   PAN_MARGIN_FRACTION,
@@ -22,6 +23,7 @@ import type {
 } from '../engine/renderer.js';
 import { renderFrame } from '../engine/renderer.js';
 import { getCatalogEntry, isRotatable } from '../layout/furnitureCatalog.js';
+import type { BackendSource } from '../types.js';
 import { EditTool, TILE_SIZE } from '../types.js';
 
 interface OfficeCanvasProps {
@@ -70,6 +72,31 @@ export function OfficeCanvas({
   const isEraseDraggingRef = useRef(false);
   // Zoom scroll accumulator for trackpad pinch sensitivity
   const zoomAccumulatorRef = useRef(0);
+  // Agent drag: screen coords at mousedown + suppress duplicate click after drag
+  const agentDragStartRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressAgentClickRef = useRef(false);
+
+  const persistAgentSeats = useCallback(() => {
+    const seats: Record<
+      number,
+      {
+        palette: number;
+        hueShift: number;
+        seatId: string | null;
+        backendSource?: BackendSource;
+      }
+    > = {};
+    for (const ch of officeState.characters.values()) {
+      if (ch.isSubagent) continue;
+      seats[ch.id] = {
+        palette: ch.palette,
+        hueShift: ch.hueShift,
+        seatId: ch.seatId,
+        ...(ch.backendSource ? { backendSource: ch.backendSource } : {}),
+      };
+    }
+    transport.send({ type: 'saveAgentSeats', seats });
+  }, [officeState]);
 
   // Clamp pan so the map edge can't go past a margin inside the viewport
   const clampPan = useCallback(
@@ -244,12 +271,27 @@ export function OfficeCanvas({
         }
 
         // Build selection render state
+        const dragCh =
+          officeState.agentDragId !== null
+            ? officeState.characters.get(officeState.agentDragId)
+            : undefined;
         const selectionRender: SelectionRenderState = {
           selectedAgentId: officeState.selectedAgentId,
           hoveredAgentId: officeState.hoveredAgentId,
           hoveredTile: officeState.hoveredTile,
           seats: officeState.seats,
           characters: officeState.characters,
+          agentDrag:
+            officeState.agentDragActive && dragCh
+              ? {
+                  agentId: officeState.agentDragId!,
+                  originWorldX: dragCh.x,
+                  originWorldY: dragCh.y,
+                  dragWorldX: officeState.agentDragWorldX,
+                  dragWorldY: officeState.agentDragWorldY,
+                  hoveredDepartmentId: officeState.dragHoveredDepartmentId,
+                }
+              : null,
         };
 
         const { offsetX, offsetY } = renderFrame(
@@ -457,14 +499,32 @@ export function OfficeCanvas({
 
       const pos = screenToWorld(e.clientX, e.clientY);
       if (!pos) return;
-      const hitId = officeState.getCharacterAt(pos.worldX, pos.worldY);
       const tile = screenToTile(e.clientX, e.clientY);
+
+      // Agent drag in progress
+      if (officeState.agentDragId !== null) {
+        if (agentDragStartRef.current) {
+          const dx = e.clientX - agentDragStartRef.current.x;
+          const dy = e.clientY - agentDragStartRef.current.y;
+          if (!officeState.agentDragActive && Math.hypot(dx, dy) >= AGENT_DRAG_MOVE_THRESHOLD_PX) {
+            officeState.activateAgentDrag();
+          }
+        }
+        officeState.updateAgentDrag(pos.worldX, pos.worldY, tile?.col ?? null, tile?.row ?? null);
+        const canvas = canvasRef.current;
+        if (canvas) {
+          canvas.style.cursor = officeState.agentDragActive ? 'grabbing' : 'grab';
+        }
+        return;
+      }
+
+      const hitId = officeState.getCharacterAt(pos.worldX, pos.worldY);
       officeState.hoveredTile = tile;
       const canvas = canvasRef.current;
       if (canvas) {
         let cursor = 'default';
         if (hitId !== null) {
-          cursor = 'pointer';
+          cursor = 'grab';
         } else if (officeState.selectedAgentId !== null && tile) {
           // Check if hovering over a clickable seat (available or own)
           const seatId = officeState.getSeatAtTile(tile.col, tile.row);
@@ -533,6 +593,25 @@ export function OfficeCanvas({
           }
         }
         return;
+      }
+
+      // Play mode: begin agent drag on left-click over a character
+      if (!isEditMode && e.button === 0) {
+        const pos = screenToWorld(e.clientX, e.clientY);
+        if (pos) {
+          const hitId = officeState.getCharacterAt(pos.worldX, pos.worldY);
+          if (hitId !== null) {
+            const ch = officeState.characters.get(hitId);
+            if (ch && !ch.isSubagent) {
+              officeState.dismissBubble(hitId);
+              officeState.startAgentDrag(hitId, pos.worldX, pos.worldY);
+              agentDragStartRef.current = { x: e.clientX, y: e.clientY };
+              const canvas = canvasRef.current;
+              if (canvas) canvas.style.cursor = 'grab';
+              return;
+            }
+          }
+        }
       }
 
       if (!isEditMode) return;
@@ -608,6 +687,7 @@ export function OfficeCanvas({
       hitTestDeleteButton,
       hitTestRotateButton,
       panRef,
+      screenToWorld,
     ],
   );
 
@@ -621,6 +701,35 @@ export function OfficeCanvas({
       }
       if (e.button === 2) {
         isEraseDraggingRef.current = false;
+        return;
+      }
+
+      // Play mode: finish agent drag (department transfer) or treat as click
+      if (!isEditMode && officeState.agentDragId !== null) {
+        const pendingId = officeState.agentDragId;
+        if (officeState.agentDragActive) {
+          const tile = screenToTile(e.clientX, e.clientY);
+          const transferred = officeState.finishAgentDrag(tile?.col ?? null, tile?.row ?? null);
+          if (transferred) {
+            persistAgentSeats();
+          }
+          suppressAgentClickRef.current = true;
+        } else {
+          // No drag movement — click to select/deselect
+          officeState.clearAgentDrag();
+          if (officeState.selectedAgentId === pendingId) {
+            officeState.selectedAgentId = null;
+            officeState.cameraFollowId = null;
+          } else {
+            officeState.selectedAgentId = pendingId;
+            officeState.cameraFollowId = pendingId;
+            onClick(pendingId);
+          }
+          suppressAgentClickRef.current = true;
+        }
+        agentDragStartRef.current = null;
+        const canvas = canvasRef.current;
+        if (canvas) canvas.style.cursor = 'default';
         return;
       }
 
@@ -664,28 +773,30 @@ export function OfficeCanvas({
       editorState.isDragging = false;
       editorState.wallDragAdding = null;
     },
-    [editorState, isEditMode, officeState, onDragMove, onEditorSelectionChange],
+    [
+      editorState,
+      isEditMode,
+      officeState,
+      onDragMove,
+      onEditorSelectionChange,
+      onClick,
+      persistAgentSeats,
+      screenToTile,
+    ],
   );
 
   const handleClick = useCallback(
     (e: React.MouseEvent) => {
       if (isEditMode) return; // handled by mouseDown/mouseUp
+      if (suppressAgentClickRef.current) {
+        suppressAgentClickRef.current = false;
+        return;
+      }
       const pos = screenToWorld(e.clientX, e.clientY);
       if (!pos) return;
 
       const hitId = officeState.getCharacterAt(pos.worldX, pos.worldY);
       if (hitId !== null) {
-        // Dismiss any active bubble on click
-        officeState.dismissBubble(hitId);
-        // Toggle selection: click same agent deselects, different agent selects
-        if (officeState.selectedAgentId === hitId) {
-          officeState.selectedAgentId = null;
-          officeState.cameraFollowId = null;
-        } else {
-          officeState.selectedAgentId = hitId;
-          officeState.cameraFollowId = hitId;
-        }
-        onClick(hitId); // still focus terminal
         return;
       }
 
@@ -724,7 +835,7 @@ export function OfficeCanvas({
                       seatId: ch.seatId,
                     };
                   }
-                  transport.send({ type: 'saveAgentSeats', seats });
+                  persistAgentSeats();
                   return;
                 }
               }
@@ -736,7 +847,7 @@ export function OfficeCanvas({
         officeState.cameraFollowId = null;
       }
     },
-    [officeState, onClick, screenToWorld, screenToTile, isEditMode],
+    [officeState, onClick, screenToWorld, screenToTile, isEditMode, persistAgentSeats],
   );
 
   const handleMouseLeave = useCallback(() => {
@@ -747,6 +858,10 @@ export function OfficeCanvas({
     editorState.clearDrag();
     editorState.ghostCol = -1;
     editorState.ghostRow = -1;
+    if (officeState.agentDragId !== null) {
+      officeState.clearAgentDrag();
+    }
+    agentDragStartRef.current = null;
     officeState.hoveredAgentId = null;
     officeState.hoveredTile = null;
   }, [officeState, editorState]);

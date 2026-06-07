@@ -14,6 +14,7 @@ import {
   departmentForBackend,
   departmentOfSeat,
   departmentOfTile,
+  dropSeatCandidates,
   seatsInDepartment,
   tileInDepartment,
 } from '../src/office/layout/departments.ts';
@@ -103,4 +104,36 @@ test('departmentForBackend: returns the department whose backendSource matches',
 test('departmentForBackend: returns null for null backend or no match', () => {
   assert.equal(departmentForBackend(departments, null), null);
   assert.equal(departmentForBackend(departments, 'grok-local'), null);
+});
+
+test('dropSeatCandidates: prefers an explicit free seat under the cursor', () => {
+  const seats = [
+    { ...makeSeat(1, 1), uid: 'a', assigned: false },
+    { ...makeSeat(2, 2), uid: 'b', assigned: false },
+    { ...makeSeat(6, 1), uid: 'c', assigned: false },
+  ];
+  assert.deepEqual(dropSeatCandidates(departments, seats, 'a', 1, 1, null), ['a']);
+});
+
+test('dropSeatCandidates: skips occupied seat at cursor and falls back within department', () => {
+  const seats = [
+    { ...makeSeat(1, 1), uid: 'a', assigned: true },
+    { ...makeSeat(2, 2), uid: 'b', assigned: false },
+  ];
+  assert.deepEqual(dropSeatCandidates(departments, seats, 'a', 1, 1, null), ['b']);
+});
+
+test('dropSeatCandidates: returns empty when only candidate is the current seat', () => {
+  const seats = [{ ...makeSeat(2, 2), uid: 'b', assigned: false }];
+  assert.deepEqual(dropSeatCandidates(departments, seats, 'b', 2, 2, 'b'), []);
+});
+
+test('dropSeatCandidates: falls back to free seats in the hovered department', () => {
+  const seats = [
+    { ...makeSeat(1, 1), uid: 'a', assigned: true },
+    { ...makeSeat(2, 2), uid: 'b', assigned: false },
+    { ...makeSeat(6, 1), uid: 'c', assigned: false },
+  ];
+  const result = dropSeatCandidates(departments, seats, null, 3, 3, 'a');
+  assert.deepEqual(result, ['b']);
 });

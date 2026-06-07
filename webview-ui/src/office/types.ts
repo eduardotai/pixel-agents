@@ -208,4 +208,7 @@ export interface Character {
   departmentId: string | null;
   /** Which backend spawned this agent. Drives initial department routing. null = unknown. */
   backendSource: BackendSource | null;
+  /** Short label shown after a department transfer (e.g. "→ Cursor"). */
+  transferFlashLabel: string | null;
+  transferFlashTimer: number;
 }

@@ -10,11 +10,14 @@ import {
   HUE_SHIFT_RANGE_DEG,
   INACTIVE_SEAT_TIMER_MIN_SEC,
   INACTIVE_SEAT_TIMER_RANGE_SEC,
+  TRANSFER_FLASH_DURATION_SEC,
   WAITING_BUBBLE_DURATION_SEC,
 } from '../../constants.js';
 import {
   departmentForBackend,
   departmentOfSeat,
+  departmentOfTile,
+  dropSeatCandidates,
   seatsInDepartment,
 } from '../layout/departments.js';
 import { getAnimationFrames, getCatalogEntry, getOnStateType } from '../layout/furnitureCatalog.js';
@@ -55,6 +58,13 @@ export class OfficeState {
   cameraFollowId: number | null = null;
   hoveredAgentId: number | null = null;
   hoveredTile: { col: number; row: number } | null = null;
+  /** Agent being dragged for department transfer (null when not dragging). */
+  agentDragId: number | null = null;
+  /** True once the pointer has moved past the drag threshold. */
+  agentDragActive = false;
+  agentDragWorldX = 0;
+  agentDragWorldY = 0;
+  dragHoveredDepartmentId: string | null = null;
   /** Maps "parentId:toolId" → sub-agent character ID (negative) */
   subagentIdMap: Map<string, number> = new Map();
   /** Reverse lookup: sub-agent character ID → parent info */
@@ -380,6 +390,68 @@ export class OfficeState {
     ch.bubbleType = null;
   }
 
+  startAgentDrag(agentId: number, worldX: number, worldY: number): void {
+    const ch = this.characters.get(agentId);
+    if (!ch || ch.isSubagent) return;
+    this.agentDragId = agentId;
+    this.agentDragActive = false;
+    this.agentDragWorldX = worldX;
+    this.agentDragWorldY = worldY;
+    this.dragHoveredDepartmentId = null;
+    this.selectedAgentId = null;
+    this.cameraFollowId = null;
+  }
+
+  updateAgentDrag(worldX: number, worldY: number, col: number | null, row: number | null): void {
+    if (this.agentDragId === null) return;
+    this.agentDragWorldX = worldX;
+    this.agentDragWorldY = worldY;
+    this.dragHoveredDepartmentId =
+      col !== null && row !== null ? departmentOfTile(this.departments, col, row) : null;
+  }
+
+  activateAgentDrag(): void {
+    this.agentDragActive = true;
+  }
+
+  clearAgentDrag(): void {
+    this.agentDragId = null;
+    this.agentDragActive = false;
+    this.dragHoveredDepartmentId = null;
+  }
+
+  /**
+   * Complete an active drag at the drop tile. Returns true when the agent was
+   * reassigned to a new seat (department transfer or within-dept move).
+   */
+  finishAgentDrag(col: number | null, row: number | null): boolean {
+    if (this.agentDragId === null || !this.agentDragActive) {
+      this.clearAgentDrag();
+      return false;
+    }
+    const agentId = this.agentDragId;
+    const ch = this.characters.get(agentId);
+    this.clearAgentDrag();
+    if (!ch || col === null || row === null) return false;
+
+    const seatAtTile = this.getSeatAtTile(col, row);
+    const candidates = dropSeatCandidates(
+      this.departments,
+      Array.from(this.seats.values()),
+      seatAtTile,
+      col,
+      row,
+      ch.seatId,
+    );
+    if (candidates.length === 0) return false;
+
+    const seatId = candidates[Math.floor(Math.random() * candidates.length)];
+    if (seatId === ch.seatId) return false;
+
+    this.reassignSeat(agentId, seatId);
+    return true;
+  }
+
   /** Find seat uid at a given tile position, or null */
   getSeatAtTile(col: number, row: number): string | null {
     for (const [uid, seat] of this.seats) {
@@ -388,10 +460,29 @@ export class OfficeState {
     return null;
   }
 
+  /**
+   * Move an agent to a free seat in the given department. Returns false when the
+   * agent is a sub-agent, the department is unknown, or no seat is available.
+   */
+  transferToDepartment(agentId: number, departmentId: string): boolean {
+    const ch = this.characters.get(agentId);
+    if (!ch || ch.isSubagent) return false;
+    const dept = this.departments.find((d) => d.id === departmentId);
+    if (!dept) return false;
+    const free = seatsInDepartment(Array.from(this.seats.values()), dept).filter(
+      (s) => !s.assigned && s.uid !== ch.seatId,
+    );
+    if (free.length === 0) return false;
+    const seatId = free[Math.floor(Math.random() * free.length)].uid;
+    this.reassignSeat(agentId, seatId);
+    return true;
+  }
+
   /** Reassign an agent from their current seat to a new seat */
   reassignSeat(agentId: number, seatId: string): void {
     const ch = this.characters.get(agentId);
     if (!ch) return;
+    const prevDepartmentId = ch.departmentId;
     // Unassign old seat
     if (ch.seatId) {
       const old = this.seats.get(ch.seatId);
@@ -403,6 +494,11 @@ export class OfficeState {
     seat.assigned = true;
     ch.seatId = seatId;
     this.syncDepartment(ch);
+    if (ch.departmentId && ch.departmentId !== prevDepartmentId) {
+      const dept = this.departments.find((d) => d.id === ch.departmentId);
+      ch.transferFlashLabel = dept ? `→ ${dept.name}` : null;
+      ch.transferFlashTimer = TRANSFER_FLASH_DURATION_SEC;
+    }
     // Pathfind to new seat (unblock own seat tile for this query)
     const path = this.withOwnSeatUnblocked(ch, () =>
       findPath(ch.tileCol, ch.tileRow, seat.seatCol, seat.seatRow, this.tileMap, this.blockedTiles),
@@ -791,6 +887,14 @@ export class OfficeState {
         if (ch.bubbleTimer <= 0) {
           ch.bubbleType = null;
           ch.bubbleTimer = 0;
+        }
+      }
+
+      if (ch.transferFlashTimer > 0) {
+        ch.transferFlashTimer -= dt;
+        if (ch.transferFlashTimer <= 0) {
+          ch.transferFlashLabel = null;
+          ch.transferFlashTimer = 0;
         }
       }
     }

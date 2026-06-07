@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentStateStore } from '../src/agentStateStore.js';
 import { HookEventHandler } from '../src/hookEventHandler.js';
-import { claudeProvider } from '../src/providers/hook/claude/claude.js';
+import { createProviderRegistry } from '../src/providers/registry.js';
 import { SessionRouter } from '../src/sessionRouter.js';
 import type { AgentState } from '../src/types.js';
 
@@ -65,7 +65,7 @@ describe('HookEventHandler', () => {
       agents,
       waitingTimers,
       permissionTimers,
-      claudeProvider,
+      createProviderRegistry(),
       new SessionRouter(),
     );
   });
@@ -572,6 +572,7 @@ describe('HookEventHandler', () => {
       'ext-sess',
       '/projects/test/ext-sess.jsonl',
       '/projects/test',
+      'claude',
     );
     // Stop was re-processed after agent creation
     const agent = agents.get(2);
@@ -717,6 +718,7 @@ describe('HookEventHandler', () => {
       'no-transcript-sess',
       undefined,
       '/projects/test',
+      'claude',
     );
   });
 

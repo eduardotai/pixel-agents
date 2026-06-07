@@ -4,6 +4,8 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 
 import type { StateAdapter } from '../../core/src/adapter.js';
+import type { BackendSource } from '../../core/src/schemas.js';
+import { delegateToAgent, pauseAgent, resumeAgent } from '../../server/src/agentControl.js';
 import { AgentRuntime } from '../../server/src/agentRuntime.js';
 import { AgentStateStore } from '../../server/src/agentStateStore.js';
 import type { LoadedAssets, LoadedCharacterSprites } from '../../server/src/assetLoader.js';
@@ -21,15 +23,23 @@ import {
   sendFloorTilesToWebview,
   sendWallTilesToWebview,
 } from '../../server/src/assetLoader.js';
+import { agentCreatedFields } from '../../server/src/backendSource.js';
 import { readConfig, writeConfig } from '../../server/src/configPersistence.js';
 import { setTerminalAdapter } from '../../server/src/fileWatcher.js';
+import { updateHqAgents, updateHqLayout } from '../../server/src/hqPersistence.js';
 import type { LayoutWatcher } from '../../server/src/layoutPersistence.js';
 import {
   readLayoutFromFile,
   watchLayoutFile,
   writeLayoutToFile,
 } from '../../server/src/layoutPersistence.js';
-import { claudeProvider, copyHookScript } from '../../server/src/providers/index.js';
+import {
+  claudeProvider,
+  copyAllHookScripts,
+  createProviderRegistry,
+  installAllProviderHooks,
+  uninstallAllProviderHooks,
+} from '../../server/src/providers/index.js';
 import { PixelAgentsServer } from '../../server/src/server.js';
 import {
   getProjectDirPath,
@@ -96,6 +106,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         parentAgentId: agent.leadAgentId,
         teamName: agent.teamName,
         hooksOnly: agent.hooksOnly || undefined,
+        ...agentCreatedFields(agent),
       });
     });
     this.store.on('agentRemoved', (id) => {
@@ -108,7 +119,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     setTerminalAdapter(new VscodeTerminalAdapter());
 
     // Create shared runtime (owns timer Maps, scanners, hook handler, dismissal tracker)
-    this.runtime = new AgentRuntime(this.store, claudeProvider);
+    this.runtime = new AgentRuntime(this.store, createProviderRegistry());
 
     this.initServer();
   }
@@ -136,8 +147,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         const hooksEnabled = this.adapter.getSetting<boolean>(GLOBAL_KEY_HOOKS_ENABLED, true);
         this.runtime.hooksEnabled.current = hooksEnabled;
         if (hooksEnabled) {
-          void claudeProvider.installHooks(`http://127.0.0.1:${config.port}`, config.token);
-          copyHookScript(this.context.extensionPath);
+          void installAllProviderHooks(`http://127.0.0.1:${config.port}`, config.token);
+          copyAllHookScripts(this.context.extensionPath);
         }
         console.log(`[Pixel Agents] Server: ready on port ${config.port}`);
       })
@@ -205,9 +216,30 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         // Store seat assignments in a separate key (never touched by persistAgents)
         console.log(`[Pixel Agents] State: saveAgentSeats:`, JSON.stringify(message.seats));
         this.adapter.saveSeats(message.seats);
+        updateHqAgents(
+          message.seats as Record<
+            string,
+            {
+              palette?: number;
+              hueShift?: number;
+              seatId?: string | null;
+              backendSource?: BackendSource;
+            }
+          >,
+        );
       } else if (message.type === 'saveLayout') {
         this.layoutWatcher?.markOwnWrite();
         writeLayoutToFile(message.layout as Record<string, unknown>);
+        updateHqLayout(message.layout as import('../../core/src/schemas.js').OfficeLayout);
+      } else if (message.type === 'pauseAgent') {
+        const agent = this.store.get(message.id as number);
+        if (agent) pauseAgent(agent, this.store);
+      } else if (message.type === 'resumeAgent') {
+        const agent = this.store.get(message.id as number);
+        if (agent) resumeAgent(agent, this.store);
+      } else if (message.type === 'delegateToAgent') {
+        const agent = this.store.get(message.id as number);
+        if (agent) delegateToAgent(agent, message.prompt as string, this.store);
       } else if (message.type === 'setSoundEnabled') {
         this.adapter.setSetting(GLOBAL_KEY_SOUND_ENABLED, message.enabled);
       } else if (message.type === 'setLastSeenVersion') {
@@ -220,14 +252,14 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         this.runtime.hooksEnabled.current = enabled;
         if (enabled) {
           const serverConfig = this.pixelAgentsServer?.getConfig();
-          void claudeProvider.installHooks(
+          void installAllProviderHooks(
             serverConfig ? `http://127.0.0.1:${serverConfig.port}` : '',
             serverConfig?.token ?? '',
           );
-          copyHookScript(this.context.extensionPath);
+          copyAllHookScripts(this.context.extensionPath);
           console.log('[Pixel Agents] Hooks enabled by user');
         } else {
-          void claudeProvider.uninstallHooks();
+          void uninstallAllProviderHooks();
           console.log('[Pixel Agents] Hooks disabled by user');
         }
       } else if (message.type === 'setHooksInfoShown') {

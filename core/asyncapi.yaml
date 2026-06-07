@@ -134,6 +134,9 @@ components:
         - $ref: '#/components/schemas/AddExternalAssetDirectory'
         - $ref: '#/components/schemas/RemoveExternalAssetDirectory'
         - $ref: '#/components/schemas/RequestDiagnostics'
+        - $ref: '#/components/schemas/PauseAgent'
+        - $ref: '#/components/schemas/ResumeAgent'
+        - $ref: '#/components/schemas/DelegateToAgent'
       discriminator: type
 
     # ── Server message variants ────────────────────────────────────
@@ -245,7 +248,7 @@ components:
     AgentActivityStatus:
       description: Activity state of an agent.
       type: string
-      enum: [active, waiting]
+      enum: [active, waiting, paused]
 
     BackendSource:
       description: AI backend an agent originates from. Drives department spawn routing.
@@ -772,6 +775,41 @@ components:
         type:
           const: requestDiagnostics
 
+    PauseAgent:
+      description: Send Ctrl+C to the agent's terminal to interrupt the current turn.
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type:
+          const: pauseAgent
+        id:
+          type: integer
+
+    ResumeAgent:
+      description: Focus the agent terminal and mark it active again.
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type:
+          const: resumeAgent
+        id:
+          type: integer
+
+    DelegateToAgent:
+      description: Send a quick prompt to the agent's terminal.
+      type: object
+      additionalProperties: false
+      required: [type, id, prompt]
+      properties:
+        type:
+          const: delegateToAgent
+        id:
+          type: integer
+        prompt:
+          type: string
+
     # ── Supporting schemas ─────────────────────────────────────────
 
     AgentSeatMeta:
@@ -805,6 +843,8 @@ components:
           type: integer
         seatId:
           type: [string, 'null']
+        backendSource:
+          $ref: '#/components/schemas/BackendSource'
 
     WorkspaceFolder:
       type: object

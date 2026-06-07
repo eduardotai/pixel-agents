@@ -1,8 +1,15 @@
+import { delegateToAgent, pauseAgent, resumeAgent } from './agentControl.js';
 import type { AgentRuntime } from './agentRuntime.js';
 import type { AgentStateStore } from './agentStateStore.js';
 import type { LoadedAssets, LoadedCharacterSprites } from './assetLoader.js';
 import { readConfig, writeConfig } from './configPersistence.js';
-import { readLayoutFromFile, writeLayoutToFile } from './layoutPersistence.js';
+import {
+  loadAgentMetaForBoot,
+  loadLayoutForBoot,
+  updateHqAgents,
+  updateHqLayout,
+} from './hqPersistence.js';
+import { writeLayoutToFile } from './layoutPersistence.js';
 import { claudeProvider } from './providers/index.js';
 
 type WsSend = (message: Record<string, unknown>) => void;
@@ -58,16 +65,57 @@ export function handleClientMessage(
     case 'saveLayout':
       if (msg.layout) {
         writeLayoutToFile(msg.layout as Record<string, unknown>);
+        updateHqLayout(msg.layout as import('../../core/src/schemas.js').OfficeLayout);
       }
       break;
 
     case 'saveAgentSeats':
       if (msg.seats) {
-        adapter?.saveSeats(
-          msg.seats as Record<string, { palette?: number; hueShift?: number; seatId?: string }>,
-        );
+        const seats = msg.seats as Record<
+          string,
+          {
+            palette?: number;
+            hueShift?: number;
+            seatId?: string | null;
+            backendSource?: import('../../core/src/schemas.js').BackendSource;
+          }
+        >;
+        const adapterSeats: Record<
+          string,
+          { palette?: number; hueShift?: number; seatId?: string }
+        > = {};
+        for (const [id, seat] of Object.entries(seats)) {
+          adapterSeats[id] = {
+            palette: seat.palette,
+            hueShift: seat.hueShift,
+            seatId: seat.seatId ?? undefined,
+          };
+        }
+        adapter?.saveSeats(adapterSeats);
+        updateHqAgents(seats);
       }
       break;
+
+    case 'pauseAgent': {
+      const id = msg.id as number;
+      const agent = store.get(id);
+      if (agent) pauseAgent(agent, store);
+      break;
+    }
+
+    case 'resumeAgent': {
+      const id = msg.id as number;
+      const agent = store.get(id);
+      if (agent) resumeAgent(agent, store);
+      break;
+    }
+
+    case 'delegateToAgent': {
+      const id = msg.id as number;
+      const agent = store.get(id);
+      if (agent) delegateToAgent(agent, msg.prompt as string, store);
+      break;
+    }
 
     case 'setSoundEnabled':
       adapter?.setSetting(KEY_SOUND_ENABLED, msg.enabled);
@@ -161,8 +209,8 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   }
 
   // 3. Layout (saved file, or bundled default)
-  const savedLayout = readLayoutFromFile();
-  send({ type: 'layoutLoaded', layout: savedLayout ?? cache?.defaultLayout ?? null });
+  const savedLayout = loadLayoutForBoot(cache?.defaultLayout ?? null);
+  send({ type: 'layoutLoaded', layout: savedLayout });
 
   // 4. Settings (from adapter, with sensible defaults when adapter is absent)
   const cfg = readConfig();
@@ -203,7 +251,7 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
       externalAgents[id] = true;
     }
   }
-  const seats = adapter?.loadSeats() ?? {};
+  const seats = loadAgentMetaForBoot(adapter?.loadSeats() ?? {});
   send({
     type: 'existingAgents',
     agents: agentIds,

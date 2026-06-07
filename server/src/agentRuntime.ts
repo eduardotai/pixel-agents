@@ -12,8 +12,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import type { HookProvider } from '../../core/src/provider.js';
 import type { AgentStateStore } from './agentStateStore.js';
+import { applyInferredProviderId } from './backendSource.js';
 import { DismissalTracker } from './dismissalTracker.js';
 import {
   adoptExternalSessionFromHook,
@@ -32,6 +32,8 @@ import {
 } from './fileWatcher.js';
 import type { HookEvent } from './hookEventHandler.js';
 import { HookEventHandler } from './hookEventHandler.js';
+import type { ProviderRegistry } from './providers/registry.js';
+import { createProviderRegistry } from './providers/registry.js';
 import { SessionRouter } from './sessionRouter.js';
 import { cancelPermissionTimer, cancelWaitingTimer } from './timerManager.js';
 import { setHookProvider } from './transcriptParser.js';
@@ -71,14 +73,15 @@ export class AgentRuntime {
 
   constructor(
     private readonly store: AgentStateStore,
-    provider: HookProvider,
+    registry: ProviderRegistry = createProviderRegistry(),
   ) {
+    const primary = registry.primary;
     // Wire module-level dependencies
     setDismissalTracker(this.dismissalTracker);
-    setHookProvider(provider);
-    setFileWatcherHookProvider(provider);
-    if (provider.team) {
-      setTeamProvider(provider.team);
+    setHookProvider(primary);
+    setFileWatcherHookProvider(primary);
+    if (primary.team) {
+      setTeamProvider(primary.team);
     }
     setAgentRemovalCallback((id) => this.removeAgent(id));
     setTeammateRemovalCallback((id) => this.removeTeammate(id, 'team-config'));
@@ -87,14 +90,14 @@ export class AgentRuntime {
       store,
       this.waitingTimers,
       this.permissionTimers,
-      provider,
+      registry,
       new SessionRouter(),
       this.watchAllSessions,
     );
 
     // Wire hook lifecycle callbacks to shared agent operations
     this.hookEventHandler.setLifecycleCallbacks({
-      onExternalSessionDetected: (sessionId, transcriptPath, cwd) => {
+      onExternalSessionDetected: (sessionId, transcriptPath, cwd, providerId) => {
         const projectDir = transcriptPath ? path.dirname(transcriptPath) : cwd;
         if (!isTrackedProjectDir(projectDir) && !this.watchAllSessions.current) {
           return;
@@ -103,6 +106,7 @@ export class AgentRuntime {
           sessionId,
           transcriptPath,
           cwd,
+          providerId,
           this.knownJsonlFiles,
           this.store.nextAgentId,
           this.store,
@@ -376,6 +380,7 @@ export class AgentRuntime {
         teamUsesTmux: p.teamUsesTmux,
       };
 
+      applyInferredProviderId(agent);
       this.store.set(p.id, agent);
       this.knownJsonlFiles.add(p.jsonlFile);
 

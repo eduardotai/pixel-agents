@@ -5,6 +5,7 @@ import * as vscode from 'vscode';
 
 import type { StateAdapter } from '../../core/src/adapter.js';
 import { AgentStateStore } from '../../server/src/agentStateStore.js';
+import { applyInferredProviderId } from '../../server/src/backendSource.js';
 import { JSONL_POLL_INTERVAL_MS } from '../../server/src/constants.js';
 import {
   ensureProjectScan,
@@ -12,6 +13,7 @@ import {
   reassignAgentToFile,
   startFileWatching,
 } from '../../server/src/fileWatcher.js';
+import { loadAgentMetaForBoot } from '../../server/src/hqPersistence.js';
 import { loadLayout } from '../../server/src/layoutPersistence.js';
 import { CLAUDE_TERMINAL_NAME_PREFIX } from '../../server/src/providers/hook/claude/constants.js';
 import { claudeProvider } from '../../server/src/providers/index.js';
@@ -111,6 +113,7 @@ export async function launchNewTerminal(
     outputTokens: 0,
   };
 
+  applyInferredProviderId(agent, 'claude');
   agents.set(id, agent);
   activeAgentIdRef.current = id;
   persistAgents();
@@ -490,8 +493,8 @@ export function sendExistingAgents(
   }
   agentIds.sort((a, b) => a - b);
 
-  // Include persisted palette/seatId from separate key
-  const agentMeta = adapter.loadSeats();
+  // Include persisted palette/seatId/backendSource (hq-state merged over adapter seats)
+  const agentMeta = loadAgentMetaForBoot(adapter.loadSeats());
 
   // Include folderName and isExternal per agent
   const folderNames: Record<number, string> = {};
@@ -542,6 +545,13 @@ export function sendCurrentAgentStatuses(
         type: 'agentStatus',
         id: agentId,
         status: 'waiting',
+      });
+    }
+    if (agent.paused) {
+      webview.postMessage({
+        type: 'agentStatus',
+        id: agentId,
+        status: 'paused',
       });
     }
     // Re-send team metadata

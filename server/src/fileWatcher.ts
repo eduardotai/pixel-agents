@@ -28,6 +28,7 @@ import type { HookProvider } from '../../core/src/provider.js';
 import type { TeamProvider } from '../../core/src/teamProvider.js';
 import type { ITerminalAdapter } from '../../core/src/terminalAdapter.js';
 import type { AgentStateStore } from './agentStateStore.js';
+import { applyInferredProviderId } from './backendSource.js';
 import {
   CLEAR_IDLE_THRESHOLD_MS,
   EXTERNAL_ACTIVE_THRESHOLD_MS,
@@ -39,6 +40,7 @@ import {
   PROJECT_SCAN_INTERVAL_MS,
 } from './constants.js';
 import type { DismissalTracker } from './dismissalTracker.js';
+import { getAllBackendSessionRoots, siblingBackendSessionDirs } from './sessionDirs.js';
 import { cancelPermissionTimer, cancelWaitingTimer, clearAgentActivity } from './timerManager.js';
 import { processTranscriptLine } from './transcriptParser.js';
 import type { AgentState } from './types.js';
@@ -305,8 +307,10 @@ export function ensureProjectScan(
     /* dir may not exist yet */
   }
 
-  // Register for periodic scanning
-  trackedProjectDirs.add(projectDir);
+  // Register this workspace hash across all backend session dirs
+  for (const dir of siblingBackendSessionDirs(projectDir)) {
+    trackedProjectDirs.add(dir);
+  }
 
   // Start the shared timer only once
   if (projectScanTimerRef.current) return;
@@ -516,6 +520,7 @@ function adoptTerminalForFile(
     outputTokens: 0,
   };
 
+  applyInferredProviderId(agent, 'claude');
   agents.set(id, agent);
   activeAgentIdRef.current = id;
   persistAgents();
@@ -684,6 +689,7 @@ export function scanForTeammateFiles(
       teamName: parentAgent?.teamName,
     };
 
+    applyInferredProviderId(agent);
     agents.set(id, agent);
     persistAgents();
 
@@ -800,6 +806,7 @@ export function adoptExternalSessionFromHook(
   sessionId: string,
   transcriptPath: string | undefined,
   cwd: string,
+  providerId: string | undefined,
   knownJsonlFiles: Set<string>,
   nextAgentIdRef: { current: number },
   agents: AgentStateStore,
@@ -848,6 +855,7 @@ export function adoptExternalSessionFromHook(
     if (adoptedAgent) {
       adoptedAgent.sessionId = sessionId;
       adoptedAgent.hookDelivered = true;
+      applyInferredProviderId(adoptedAgent, providerId);
       onAgentCreated?.(adoptedAgent);
     }
   } else {
@@ -881,6 +889,7 @@ export function adoptExternalSessionFromHook(
       inputTokens: 0,
       outputTokens: 0,
     };
+    applyInferredProviderId(agent, providerId);
     agents.set(id, agent);
     persistAgents();
     if (debug) {
@@ -941,6 +950,7 @@ function adoptExternalSession(
     outputTokens: 0,
   };
 
+  applyInferredProviderId(agent);
   agents.set(id, agent);
   persistAgents();
 
@@ -1163,7 +1173,7 @@ function scanGlobalProjectDirs(
 
   persistAgents: () => void,
 ): void {
-  const roots = hookProvider?.getAllSessionRoots?.() ?? [];
+  const roots = [...getAllBackendSessionRoots(), ...(hookProvider?.getAllSessionRoots?.() ?? [])];
   if (roots.length === 0) return;
 
   const projectDirs: string[] = [];

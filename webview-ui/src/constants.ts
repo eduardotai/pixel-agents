@@ -86,6 +86,17 @@ export const DEPARTMENT_LABEL_TEXT_COLOR = '#ffffff';
 export const DEPARTMENT_LABEL_FONT = "600 11px 'FS Pixel Sans', monospace";
 export const DEPARTMENT_LABEL_PAD_PX = 4;
 export const DEPARTMENT_LABEL_INSET_PX = 3;
+export const DEPARTMENT_DRAG_HIGHLIGHT_FILL_ALPHA = 0.18;
+export const DEPARTMENT_DRAG_HIGHLIGHT_BORDER_ALPHA = 0.95;
+export const DEPARTMENT_DRAG_HIGHLIGHT_BORDER_WIDTH = 3;
+
+// ── Agent drag (department transfer) ─────────────────────────
+/** Screen pixels before a mousedown on an agent becomes a drag. */
+export const AGENT_DRAG_MOVE_THRESHOLD_PX = 4;
+export const AGENT_DRAG_GHOST_ALPHA = 0.55;
+export const AGENT_DRAG_ORIGIN_ALPHA = 0.35;
+export const AGENT_DRAG_LINE_COLOR = 'rgba(255, 255, 255, 0.5)';
+export const AGENT_DRAG_LINE_DASH: readonly number[] = [4, 4];
 
 // ── Camera ───────────────────────────────────────────────────
 export const CAMERA_FOLLOW_LERP = 0.1;
@@ -134,6 +145,22 @@ export const WHATS_NEW_FADE_MS = 1000;
 // ── Game Logic ───────────────────────────────────────────────
 export const MAX_DELTA_TIME_SEC = 0.1;
 export const WAITING_BUBBLE_DURATION_SEC = 2.0;
+export const TRANSFER_FLASH_DURATION_SEC = 2.5;
+
+// ── Agent context menu (quick delegate prompts) ──────────────
+export const DELEGATE_PROMPTS = [
+  { id: 'tests', label: 'Write tests', prompt: 'Write unit tests for the current changes.' },
+  {
+    id: 'refactor',
+    label: 'Refactor',
+    prompt: 'Refactor the code we just touched for clarity and maintainability.',
+  },
+  {
+    id: 'research',
+    label: 'Research',
+    prompt: 'Research the best approach for the current task and summarize findings.',
+  },
+] as const;
 export const DISMISS_BUBBLE_FAST_FADE_SEC = 0.3;
 export const INACTIVE_SEAT_TIMER_MIN_SEC = 3.0;
 export const INACTIVE_SEAT_TIMER_RANGE_SEC = 2.0;

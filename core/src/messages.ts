@@ -53,7 +53,10 @@ export type ClientMessage =
   | OpenSessionsFolder
   | AddExternalAssetDirectory
   | RemoveExternalAssetDirectory
-  | RequestDiagnostics;
+  | RequestDiagnostics
+  | PauseAgent
+  | ResumeAgent
+  | DelegateToAgent;
 
 export interface ProviderCapabilities {
   type: 'providerCapabilities';
@@ -102,7 +105,7 @@ export interface AgentStatus {
   status: AgentActivityStatus;
 }
 
-export type AgentActivityStatus = 'active' | 'waiting';
+export type AgentActivityStatus = 'active' | 'waiting' | 'paused';
 
 export interface AgentToolStart {
   type: 'agentToolStart';
@@ -296,6 +299,7 @@ export interface SeatAssignment {
   palette: number;
   hueShift: number;
   seatId: string | null;
+  backendSource?: BackendSource;
 }
 
 export interface SaveLayout {
@@ -355,4 +359,20 @@ export interface RemoveExternalAssetDirectory {
 
 export interface RequestDiagnostics {
   type: 'requestDiagnostics';
+}
+
+export interface PauseAgent {
+  type: 'pauseAgent';
+  id: number;
+}
+
+export interface ResumeAgent {
+  type: 'resumeAgent';
+  id: number;
+}
+
+export interface DelegateToAgent {
+  type: 'delegateToAgent';
+  id: number;
+  prompt: string;
 }

@@ -87,6 +87,8 @@ export function createCharacter(
     outputTokens: 0,
     departmentId: null,
     backendSource: null,
+    transferFlashLabel: null,
+    transferFlashTimer: 0,
   };
 }
 
